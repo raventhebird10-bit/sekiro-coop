@@ -808,33 +808,6 @@ struct PeerNative {
     retry_at: Option<Instant>,
     /// The peer alive again while our remote of it lies dead since then.
     revive_seen: Option<Instant>,
-    /// The peer dead (snapshot HP <= 0) since then: its remote goes after `DEAD_REMOTE_KEEP`.
-    dead_since: Option<Instant>,
-}
-
-/// A dead peer's remote stays this long (its death animation), then it is removed so the
-/// enemies' target search (any live PlayerIns in `WCM+0x40`, RE-ENEMY-TARGETING.md) cannot
-/// keep hitting a body while its player waits or spectates. It is spawned again when the
-/// peer is back on its feet (`want_rule`: alive in our block).
-const DEAD_REMOTE_KEEP: Duration = Duration::from_secs(3);
-
-/// The wants with a long-dead peer's turned off (`dead_since` per peer, updated here).
-fn drop_long_dead(wants: &[NetWant], states: &mut BTreeMap<PeerId, PeerNative>, now: Instant) -> Vec<NetWant> {
-    wants
-        .iter()
-        .map(|w| {
-            let st = states.entry(w.peer).or_default();
-            if w.hp.is_some_and(|hp| hp <= 0) {
-                let since = *st.dead_since.get_or_insert(now);
-                if w.want && now.duration_since(since) >= DEAD_REMOTE_KEEP {
-                    return NetWant { want: false, ..*w };
-                }
-            } else {
-                st.dead_since = None;
-            }
-            *w
-        })
-        .collect()
 }
 
 #[derive(Default)]
@@ -1255,11 +1228,9 @@ impl Native {
     /// per call, and creations for different peers at least `N0_STAGGER` (3 s) apart. Read
     /// the result with `remote_of` after `tick`.
     pub fn ensure_peers(&mut self, player: Chr, wants: &[NetWant]) {
-        let wants = &drop_long_dead(wants, &mut self.peer_state, Instant::now());
         let have: Vec<PeerId> = self.remotes.iter().filter_map(|r| r.peer).collect();
         for p in unwanted(&have, wants) {
-            let dead = wants.iter().any(|w| w.peer == p && w.hp.is_some_and(|hp| hp <= 0));
-            self.remove_peer(p, if dead { "dead: enemies must not target the body" } else { "not wanted any more" });
+            self.remove_peer(p, "not wanted any more");
         }
         if !crate::tuning::native_remote() {
             // Failures (ghost fallback, back-off) survive brief "not wanted" spells
@@ -1912,21 +1883,6 @@ mod tests {
         assert_eq!(pick_player_no(Some(1), &[2, 3]), Some(4));
         assert_eq!(pick_player_no(None, &[1, 2, 3, 4]), Some(5));
         assert_eq!(pick_player_no(Some(5), &[1, 2, 3, 4]), None);
-    }
-
-    #[test]
-    fn a_long_dead_peers_remote_is_no_longer_wanted() {
-        let mut st = BTreeMap::new();
-        let t0 = Instant::now();
-        let dead = NetWant { peer: PeerId(1), want: true, hp: Some(0) };
-        // Just died: kept (death animation).
-        assert!(drop_long_dead(&[dead], &mut st, t0)[0].want);
-        // Still dead after the keep time: dropped, so enemies cannot target the body.
-        assert!(!drop_long_dead(&[dead], &mut st, t0 + DEAD_REMOTE_KEEP)[0].want);
-        // Alive again: wanted, and the timer starts over.
-        let alive = NetWant { hp: Some(100), ..dead };
-        assert!(drop_long_dead(&[alive], &mut st, t0 + DEAD_REMOTE_KEEP * 2)[0].want);
-        assert!(drop_long_dead(&[dead], &mut st, t0 + DEAD_REMOTE_KEEP * 3)[0].want);
     }
 
     #[test]

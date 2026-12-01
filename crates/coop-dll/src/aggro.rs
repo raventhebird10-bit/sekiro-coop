@@ -17,6 +17,11 @@
 //!   the largest awareness that is `>= 100.0` (constant at 0x328931C), chosen every update.
 //! - A player who never got an entry (not perceived at all) cannot be pushed; that is rare
 //!   for someone standing there hitting the enemy.
+//!
+//! Dead players: `forget_dead` holds a dead player's entry at 0 in every enemy's list while
+//! they lie dead (resurrection window, waiting, spectating), so enemies stop hitting the
+//! body and turn to whoever is alive. The body itself stays (the native session and the
+//! resurrection need it).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -136,6 +141,45 @@ impl Aggro {
             self.switches = 0;
         }
     }
+}
+
+/// Host, every frame while someone is dead: their entry in every local-AI enemy's awareness
+/// list is held at 0 (below the 100.0 target threshold), so no enemy keeps them as target.
+pub fn forget_dead(enemies: &[(i32, Chr)], dead: &[Chr]) -> u32 {
+    if dead.is_empty() {
+        return 0;
+    }
+    let mut n = 0;
+    for &(_, enemy) in enemies {
+        let Some(list) = awareness_list(enemy) else { continue };
+        for e in list.step_by(ENTRY_SIZE) {
+            let who = game::read_ptr(e + ENTRY_TARGET_SLOT).and_then(game::read_ptr);
+            if who.is_some_and(|c| dead.iter().any(|d| d.0 == c))
+                && game::read::<f32>(e).is_some_and(|v| v > 0.0)
+                && game::write::<f32>(e, 0.0)
+            {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// The address range of `enemy`'s awareness entries, while its own AI runs here.
+fn awareness_list(enemy: Chr) -> Option<std::ops::Range<usize>> {
+    let com = game::read_ptr(enemy.0 + CHR_COM_MANIP)?;
+    if game::read_ptr(enemy.0 + CHR_ACTIVE_MANIP) != Some(com) {
+        return None;
+    }
+    let ts = game::read_ptr(game::read_ptr(com + MANIP_THINK)? + THINK_TARGETING)?;
+    if game::read::<usize>(ts) != Some(game::module_base() + TS_VTABLE_RVA) {
+        return None;
+    }
+    let (begin, end) = (game::read_ptr(ts + TS_AWARE_BEGIN)?, game::read_ptr(ts + TS_AWARE_END)?);
+    if end < begin || (end - begin) % ENTRY_SIZE != 0 || (end - begin) / ENTRY_SIZE > MAX_ENTRIES {
+        return None;
+    }
+    Some(begin..end)
 }
 
 enum Push {

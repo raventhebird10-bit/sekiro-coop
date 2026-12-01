@@ -231,6 +231,9 @@ pub struct Enemies {
     claims_at: Option<Instant>,
     /// Host, mode 4: aggro on whoever is hitting each enemy now (aggro.rs).
     aggro: crate::aggro::Aggro,
+    /// Host: awareness entries of dead players zeroed since the last log line.
+    dead_forgotten: u32,
+    dead_forgotten_at: Option<Instant>,
     _forget: ForgetOnDrop,
 }
 
@@ -370,6 +373,9 @@ impl Enemies {
             // Stealth / plunging deathblows: ask for ownership of the enemy we sneak up on.
             let others: Vec<[f32; 3]> = peers.iter().filter_map(|p| p.snapshot).filter(|s| s.hp > 0).map(|s| s.pos).collect();
             self.stealth_claims(player, &others);
+            if net.is_host() {
+                self.forget_dead_players(peers, player);
+            }
             self.loot_step(net.is_host());
             self.trace(net, player, friend_pos, ghost);
             return;
@@ -388,6 +394,7 @@ impl Enemies {
             self.aggro.remember_hp(&synced);
             // Every peer's position counts for the sync radius.
             let peer_pos = mode4::peer_positions(peers);
+            self.forget_dead_players(peers, player);
             if mode == tuning::ENEMY_NETAI {
                 self.host_netai(net, peers, player, &peer_pos, ghost);
                 if hit_aggro {
@@ -412,6 +419,23 @@ impl Enemies {
         }
         self.trace(net, player, friend_pos, ghost);
         self.loot_step(net.is_host());
+    }
+
+    /// Host: enemies drop dead players as targets (aggro.rs `forget_dead`).
+    fn forget_dead_players(&mut self, peers: &PeerSet, player: Chr) {
+        let mut dead: Vec<Chr> = peers.iter().filter(|p| p.hp().is_some_and(|hp| hp <= 0)).filter_map(|p| p.native).collect();
+        if player.hp().is_some_and(|hp| hp <= 0) {
+            dead.push(player);
+        }
+        self.dead_forgotten += crate::aggro::forget_dead(&self.known, &dead);
+        let now = Instant::now();
+        if self.dead_forgotten_at.is_none_or(|t| now.duration_since(t) >= Duration::from_secs(10)) {
+            if self.dead_forgotten > 0 {
+                log::line(&format!("aggro (10 s): dead players dropped as target {} time(s)", self.dead_forgotten));
+            }
+            self.dead_forgotten = 0;
+            self.dead_forgotten_at = Some(now);
+        }
     }
 
     fn scan_step(&mut self, player: Chr) {
