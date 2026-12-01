@@ -412,6 +412,7 @@ fn apply(ini: &Ini, warn: &mut Vec<String>) {
     tuning::ENEMY_NO_MOVE.store(ini.flag("enemy_no_move", false, warn), Relaxed);
     tuning::WORLD_ON_JOIN.store(ini.flag("world_on_join", true, warn), Relaxed);
     tuning::ENEMY_DELAY_MS.store(ini.num("enemy_delay_ms", 120, 0, 250, warn), Relaxed);
+    tuning::HIT_AGGRO.store(ini.flag("hit_aggro", true, warn), Relaxed);
     tuning::ENEMY_SMOOTH_PCT.store(ini.num("enemy_smooth_pct", 20, 1, 100, warn), Relaxed);
     tuning::NATIVE_SOLID.store(ini.flag("native_solid", true, warn), Relaxed);
     tuning::NATIVE_DRESS.store(ini.flag("native_dress", true, warn), Relaxed);

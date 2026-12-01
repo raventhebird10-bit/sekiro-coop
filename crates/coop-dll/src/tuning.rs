@@ -458,3 +458,12 @@ pub fn native_session() -> bool {
 pub fn native_session_stage() -> u8 {
     NATIVE_SESSION_STAGE.load(Ordering::Relaxed).clamp(1, crate::nsession::MAX_STAGE)
 }
+
+/// Settings file `hit_aggro` ([GAMEPLAY]), host, our own enemy sync (enemy_mode 4): each
+/// enemy turns to whoever hit it in the last few seconds (aggro.rs), instead of the
+/// player its own perception picks (usually the host or the nearest).
+pub static HIT_AGGRO: AtomicBool = AtomicBool::new(true);
+
+pub fn hit_aggro() -> bool {
+    HIT_AGGRO.load(Ordering::Relaxed)
+}

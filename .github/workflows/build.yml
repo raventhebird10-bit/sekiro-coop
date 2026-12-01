@@ -1,0 +1,20 @@
+name: build
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  dll:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show
+      - name: Unit tests (coop-dll)
+        run: cargo test --release -p sekiro_coop --lib
+      - name: Build sekiro_coop.dll
+        run: cargo build --release -p sekiro_coop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sekiro_coop-dll
+          path: target/release/sekiro_coop.dll
+          if-no-files-found: error

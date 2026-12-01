@@ -229,6 +229,8 @@ pub struct Enemies {
     claim_logs: u32,
     /// Last `stealth_claims` run (rate limit, see there).
     claims_at: Option<Instant>,
+    /// Host, mode 4: aggro on whoever is hitting each enemy now (aggro.rs).
+    aggro: crate::aggro::Aggro,
     _forget: ForgetOnDrop,
 }
 
@@ -378,11 +380,19 @@ impl Enemies {
         }
         if net.is_host() {
             self.scan_step(player);
+            let now = Instant::now();
+            let hit_aggro = mode == tuning::ENEMY_NETAI && tuning::hit_aggro();
+            let synced = if hit_aggro { self.synced() } else { Vec::new() };
+            self.aggro.observe_host_hits(&synced, now);
             self.host_damage(net);
+            self.aggro.remember_hp(&synced);
             // Every peer's position counts for the sync radius.
             let peer_pos = mode4::peer_positions(peers);
             if mode == tuning::ENEMY_NETAI {
                 self.host_netai(net, peers, player, &peer_pos, ghost);
+                if hit_aggro {
+                    self.aggro.apply(&synced, player, peers, now);
+                }
             } else {
                 self.host_frame(net, player, &peer_pos, probe);
             }
@@ -442,6 +452,7 @@ impl Enemies {
             if delta <= 0 {
                 continue;
             }
+            self.aggro.note(id, crate::aggro::Hitter::Peer(from), Instant::now());
             if !apply_hp {
                 continue;
             }
