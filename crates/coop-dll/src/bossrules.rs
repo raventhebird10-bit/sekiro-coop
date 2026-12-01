@@ -995,6 +995,9 @@ pub fn spectate_release(reason: &'static str) {
 
 /// Peers that left our wait since the last frame (world.rs: their death, death screen or
 /// gauge gone), with the release reason it would be if they were the last one.
+/// A peer's committed death this recent when our wait starts counts as out of the fight.
+const COMMITTED_DEATH_RECENT: Duration = Duration::from_secs(60);
+
 static PEER_OUT: Mutex<Vec<(PeerId, &'static str)>> = Mutex::new(Vec::new());
 
 /// world.rs: peer `id` is out of the fight we may be waiting in (`"wipe"`: it died /
@@ -2005,6 +2008,15 @@ impl BossRules {
                 && let Some(p) = peers.first()
             {
                 self.watch.insert(p.id, Watch::default());
+            }
+            // A peer whose death was committed just before our wait began (its EV_DEATH came
+            // while we were not spectating yet, so `peer_out` dropped it) is already out:
+            // otherwise its reload at an idol reads as alive in our block and holds us forever.
+            for (id, w) in self.watch.iter_mut() {
+                if world.peer_death_at(*id).is_some_and(|t| now.duration_since(t) < COMMITTED_DEATH_RECENT) {
+                    w.out = Some("wipe");
+                    log::line(&format!("spectate: peer {} died (committed) just before our wait: out of the fight", id.slot()));
+                }
             }
             self.cam_target = None;
             self.friend_gone_since = None;
