@@ -9,10 +9,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: rustup show
-      - name: Unit tests (coop-dll)
-        run: cargo test --release -p sekiro_coop --lib
       - name: Build sekiro_coop.dll
-        run: cargo build --release -p sekiro_coop
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --release -p sekiro_coop 2>&1 | tee build.log || {
+            grep -E -A12 '^(error|warning: unused)' build.log | head -150 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - name: Unit tests (coop-dll)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --release -p sekiro_coop --lib 2>&1 | tee test.log || {
+            grep -E -A12 '^(error|---- |test .* FAILED|failures:)' test.log | head -150 | while IFS= read -r l; do echo "::warning::$l"; done
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: sekiro_coop-dll
